@@ -78,8 +78,11 @@ is not documented and can change without notice.
 - The card shows the quota as a progress bar (warning-colored past 90% used),
   the used credits and percent, the plan code, the billing period with days
   left, and auto-renew.
-- With cookies configured, the card also shows the last seven days: total
-  tokens and requests, and each day day by day.
+- With cookies configured, the card also shows the last seven days: the
+  credits those tokens burn at the plan's published rates (per input/output
+  class and model), plus raw tokens and requests, day by day. The converted
+  credits are full-rate equivalents; the night discount (0.8x, Beijing
+  0:00–8:00) can make the actual deduction a little lower.
 - The widget fetches at most every 10 minutes, and when the card opens if the
   last reading is older than a minute.
 
@@ -109,9 +112,11 @@ place; remove them with `rm -rf ~/.config/omarchy/mimo` if you want them gone.
   stdin so they never show in the process list. Either credential alone is
   enough; with both missing the widget says what to configure.
 - `aggregate.jq` reduces the responses to one small object: the quota, the
-  period bounds, and per-day token and request totals for the window. Numbers
-  are bounded there and in QML, display strings are checked against their
-  formats, and all displayed text uses `Text.PlainText`.
+  period bounds, and per-day token, request and credits totals for the
+  window. Credits are converted with the plan's published rate table
+  (language models bill per token class, ASR per hour of audio, TTS is free).
+  Numbers are bounded there and in QML, display strings are checked against
+  their formats, and all displayed text uses `Text.PlainText`.
 - The quota endpoint is documented at
   <https://mimo.mi.com/docs/zh-CN/api/asset/credits-get>; the daily endpoint
   is the console's own.

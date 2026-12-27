@@ -24,6 +24,7 @@ Item {
   property string dailyError: ""
   property real tokens7: 0
   property real requests7: 0
+  property real credits7: 0
   property var daily: ({})
   property bool loading: false
   property double fetchedAt: 0
@@ -83,7 +84,7 @@ Item {
 
   function rowFor(dateKey) {
     var row = card.daily ? card.daily[dateKey] : null
-    return row && typeof row === "object" ? row : ({ tokens: 0, requests: 0 })
+    return row && typeof row === "object" ? row : ({ tokens: 0, requests: 0, credits: 0 })
   }
 
   function dayLabel(dateKey) {
@@ -392,7 +393,7 @@ Item {
         spacing: Style.space(8)
 
         Text {
-          id: labelTokens7
+          id: labelCredits7
           textFormat: Text.PlainText
           text: strings.t("last7")
           color: card.dimColor
@@ -401,14 +402,14 @@ Item {
         }
 
         Item {
-          width: Math.max(0, parent.width - labelTokens7.implicitWidth - valueTokens7.implicitWidth - parent.spacing * 2)
+          width: Math.max(0, parent.width - labelCredits7.implicitWidth - valueCredits7.implicitWidth - parent.spacing * 2)
           height: 1
         }
 
         Text {
-          id: valueTokens7
+          id: valueCredits7
           textFormat: Text.PlainText
-          text: card.compact(card.tokens7)
+          text: card.compact(card.credits7) + " Credits"
           color: card.textColor
           font.family: Style.font.family
           font.pixelSize: Style.font.subtitle
@@ -419,7 +420,7 @@ Item {
       Text {
         width: parent.width
         textFormat: Text.PlainText
-        text: strings.tn("summary7", card.requests7).arg(Commons.I18n.formatNumber(card.requests7, 0))
+        text: strings.tn("summary", card.requests7).arg(card.compact(card.tokens7)).arg(Commons.I18n.formatNumber(card.requests7, 0))
         color: card.dimColor
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
@@ -454,7 +455,7 @@ Item {
 
           Item {
             width: Math.max(0, parent.width - dayLabelText.implicitWidth - dayRequestsText.implicitWidth
-              - dayTokensText.implicitWidth - parent.spacing * 3)
+              - dayTokensText.implicitWidth - dayCreditsText.implicitWidth - parent.spacing * 4)
             height: 1
           }
 
@@ -471,7 +472,16 @@ Item {
             id: dayTokensText
             textFormat: Text.PlainText
             text: card.compact(card.rowFor(parent.modelData).tokens)
-            color: card.rowFor(parent.modelData).tokens > 0 ? card.textColor : card.dimColor
+            color: card.dimColor
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+          }
+
+          Text {
+            id: dayCreditsText
+            textFormat: Text.PlainText
+            text: card.compact(card.rowFor(parent.modelData).credits)
+            color: card.rowFor(parent.modelData).credits > 0 ? card.textColor : card.dimColor
             font.family: Style.font.family
             font.pixelSize: Style.font.body
           }

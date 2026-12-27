@@ -37,6 +37,7 @@ BarWidget {
   property string dailyError: ""
   property real tokens7: 0
   property real requests7: 0
+  property real credits7: 0
   property var daily: ({})
   property double fetchedAt: 0
 
@@ -109,7 +110,7 @@ BarWidget {
     if (root.warning) return strings.t("tooltip.problem").arg(root.errorCode)
     if (!root.hasData) return strings.t("title")
     if (root.quotaKnown) return strings.t("tooltip").arg(root.compact(root.remainingCredits)).arg(root.compact(root.totalCredits)).arg(root.usedPercent())
-    if (root.dailyKnown) return strings.t("tooltip7").arg(root.compact(root.tokens7))
+    if (root.dailyKnown) return strings.t("tooltip7").arg(root.compact(root.tokens7)).arg(root.compact(root.credits7))
     return strings.t("title")
   }
 
@@ -148,6 +149,7 @@ BarWidget {
     root.dailyError = root.code(data.dailyError)
     root.tokens7 = root.number(data.tokens7)
     root.requests7 = root.number(data.requests7)
+    root.credits7 = root.number(data.credits7)
 
     var rows = ({})
     var incoming = data.daily
@@ -158,7 +160,8 @@ BarWidget {
         if (!row || typeof row !== "object") continue
         rows[key] = {
           tokens: root.number(row.tokens),
-          requests: root.number(row.requests)
+          requests: root.number(row.requests),
+          credits: root.number(row.credits)
         }
       }
     }
@@ -246,6 +249,7 @@ BarWidget {
       dailyError: root.dailyError
       tokens7: root.tokens7
       requests7: root.requests7
+      credits7: root.credits7
       daily: root.daily
       loading: root.loading
       fetchedAt: root.fetchedAt
