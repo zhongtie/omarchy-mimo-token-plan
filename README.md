@@ -127,6 +127,10 @@ omarchy plugin validate .
 omarchy agent look plugin .         # render the bar widget offscreen
 ```
 
+Edits reload on save, but the running shell can keep serving the previously
+compiled component; if the bar does not reflect a change, run
+`omarchy restart shell`.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

@@ -225,7 +225,9 @@ BarWidget {
     owner: root
     open: root.popupOpen
     contentWidth: popup.fittedContentWidth(Style.space(300))
-    contentHeight: popup.fittedContentHeight(cardView.implicitHeight, Style.space(560))
+    // No cap here: the card is taller than the quota-only card this started
+    // as, and fittedContentHeight already fits it to the screen.
+    contentHeight: popup.fittedContentHeight(cardView.implicitHeight)
 
     PlanCard {
       id: cardView
