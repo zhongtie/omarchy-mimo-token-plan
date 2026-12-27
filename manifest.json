@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "zjm.mimo-token-plan",
+  "name": "MiMo Token plan usage",
+  "version": "1.0.0",
+  "author": "zjm",
+  "description": "Xiaomi MiMo Token Plan quota usage: credits left in the current billing period",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "MiMo Token plan",
+    "description": "Remaining Token Plan credits in the bar, with quota, billing period, and auto-renew on click.",
+    "category": "AI",
+    "aliases": ["mimo-token-plan", "mimo"],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

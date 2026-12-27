@@ -1,0 +1,319 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+// The MiMo Token Plan card: the current period's quota as a progress bar,
+// the plan code and billing period, and auto-renew. PopupCard provides the
+// frame; this is only the content, so it can be looked at on its own.
+Item {
+  id: card
+
+  property string planCode: ""
+  property double periodStartMs: 0
+  property double periodEndMs: 0
+  property real totalCredits: 0
+  property real usedCredits: 0
+  property real remainingCredits: 0
+  property bool autoRenewKnown: false
+  property bool autoRenew: false
+  property bool loading: false
+  property double fetchedAt: 0
+  property string errorCode: ""
+  property string tokenPath: ""
+
+  readonly property var dayLocale: Qt.locale(Commons.I18n.formatLocale)
+  // The popup palette is absent when the card is rendered outside the shell
+  // (a preview harness), so fall back to the theme's plain foreground.
+  readonly property color textColor: Commons.Color.popups ? Commons.Color.popups.text : Commons.Color.foreground
+  readonly property color borderColor: Commons.Color.popups ? Commons.Color.popups.border : Commons.Color.foreground
+  readonly property color dimColor: Qt.darker(textColor, 1.4)
+  readonly property bool warning: errorCode === "expired" || errorCode === "blocked"
+    || errorCode === "bad-token" || errorCode === "bad-base-url" || errorCode === "rate-limited"
+  readonly property bool unconfigured: errorCode === "no-token"
+  readonly property real usedFraction: card.totalCredits > 0 ? Math.min(1, card.usedCredits / card.totalCredits) : 0
+
+  implicitHeight: column.implicitHeight
+
+  Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  function number(value) {
+    var parsed = Number(value)
+    if (!isFinite(parsed) || parsed < 0 || parsed > 1e15) return 0
+    return parsed
+  }
+
+  function compact(value) {
+    var count = card.number(value)
+    if (count >= 1e9) return Commons.I18n.formatNumber(count / 1e9, 1) + "G"
+    if (count >= 1e6) return Commons.I18n.formatNumber(count / 1e6, 1) + "M"
+    if (count >= 1e3) return Commons.I18n.formatNumber(count / 1e3, 1) + "k"
+    return Commons.I18n.formatNumber(count, 0)
+  }
+
+  function usedPercent() {
+    if (card.totalCredits <= 0) return 0
+    return Math.round(card.usedCredits / card.totalCredits * 100)
+  }
+
+  function dateLabel(milliseconds) {
+    if (!milliseconds) return "—"
+    return card.dayLocale.toString(new Date(milliseconds), "yyyy-MM-dd")
+  }
+
+  function daysLeft() {
+    if (!card.periodEndMs) return -1
+    var days = Math.ceil((card.periodEndMs - Date.now()) / 86400000)
+    return days > 0 ? days : 0
+  }
+
+  function timeLabel(milliseconds) {
+    if (!milliseconds) return strings.t("never")
+    return strings.t("updated").arg(card.dayLocale.toString(new Date(milliseconds), "HH:mm"))
+  }
+
+  function problem() {
+    if (card.unconfigured) return strings.t("hint").arg(card.tokenPath)
+    if (card.errorCode === "") return strings.t("note")
+    return strings.t("error." + card.errorCode, strings.t("error.failed")).arg(card.tokenPath)
+  }
+
+  Column {
+    id: column
+    width: card.width
+    spacing: Style.space(10)
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+
+      Text {
+        id: titleText
+        textFormat: Text.PlainText
+        text: strings.t("title")
+        color: card.textColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+      }
+
+      Item {
+        width: Math.max(0, parent.width - titleText.implicitWidth - statusText.implicitWidth - parent.spacing * 2)
+        height: 1
+      }
+
+      Text {
+        id: statusText
+        textFormat: Text.PlainText
+        text: card.loading ? strings.t("refreshing") : card.timeLabel(card.fetchedAt)
+        color: card.dimColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+
+      Text {
+        id: labelRemaining
+        textFormat: Text.PlainText
+        text: strings.t("remaining")
+        color: card.dimColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+
+      Item {
+        width: Math.max(0, parent.width - labelRemaining.implicitWidth - valueRemaining.implicitWidth - parent.spacing * 2)
+        height: 1
+      }
+
+      Text {
+        id: valueRemaining
+        textFormat: Text.PlainText
+        text: card.totalCredits > 0
+          ? card.compact(card.remainingCredits) + " / " + card.compact(card.totalCredits)
+          : card.compact(card.remainingCredits)
+        color: card.textColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.subtitle
+        font.bold: true
+      }
+    }
+
+    Item {
+      width: parent.width
+      height: Style.space(6)
+
+      Rectangle {
+        anchors.fill: parent
+        radius: height / 2
+        color: card.borderColor
+        opacity: 0.35
+      }
+
+      Rectangle {
+        width: parent.width * card.usedFraction
+        height: parent.height
+        radius: height / 2
+        color: card.usedFraction >= 0.9 ? Commons.Color.warning : Commons.Color.accent
+      }
+    }
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+
+      Text {
+        id: labelUsed
+        textFormat: Text.PlainText
+        text: strings.t("used")
+        color: card.dimColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+
+      Item {
+        width: Math.max(0, parent.width - labelUsed.implicitWidth - valueUsed.implicitWidth - parent.spacing * 2)
+        height: 1
+      }
+
+      Text {
+        id: valueUsed
+        textFormat: Text.PlainText
+        text: strings.t("usedValue").arg(card.compact(card.usedCredits)).arg(card.usedPercent())
+        color: card.textColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+    }
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+
+      Text {
+        id: labelPlan
+        textFormat: Text.PlainText
+        text: strings.t("plan")
+        color: card.dimColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+
+      Item {
+        width: Math.max(0, parent.width - labelPlan.implicitWidth - valuePlan.implicitWidth - parent.spacing * 2)
+        height: 1
+      }
+
+      Text {
+        id: valuePlan
+        textFormat: Text.PlainText
+        text: card.planCode !== "" ? card.planCode : "—"
+        color: card.textColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+    }
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+
+      Text {
+        id: labelPeriod
+        textFormat: Text.PlainText
+        text: strings.t("period")
+        color: card.dimColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+
+      Item {
+        width: Math.max(0, parent.width - labelPeriod.implicitWidth - valuePeriod.implicitWidth - parent.spacing * 2)
+        height: 1
+      }
+
+      Text {
+        id: valuePeriod
+        textFormat: Text.PlainText
+        text: strings.t("window").arg(card.dateLabel(card.periodStartMs)).arg(card.dateLabel(card.periodEndMs))
+        color: card.textColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+    }
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+      visible: card.daysLeft() >= 0
+
+      Text {
+        id: labelDays
+        textFormat: Text.PlainText
+        text: strings.t("daysLeft")
+        color: card.dimColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+
+      Item {
+        width: Math.max(0, parent.width - labelDays.implicitWidth - valueDays.implicitWidth - parent.spacing * 2)
+        height: 1
+      }
+
+      Text {
+        id: valueDays
+        textFormat: Text.PlainText
+        text: Commons.I18n.formatNumber(card.daysLeft(), 0)
+        color: card.textColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+    }
+
+    Row {
+      width: parent.width
+      spacing: Style.space(8)
+      visible: card.autoRenewKnown
+
+      Text {
+        id: labelRenew
+        textFormat: Text.PlainText
+        text: strings.t("autoRenew")
+        color: card.dimColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+
+      Item {
+        width: Math.max(0, parent.width - labelRenew.implicitWidth - valueRenew.implicitWidth - parent.spacing * 2)
+        height: 1
+      }
+
+      Text {
+        id: valueRenew
+        textFormat: Text.PlainText
+        text: card.autoRenew ? strings.t("on") : strings.t("off")
+        color: card.textColor
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+    }
+
+    Text {
+      width: parent.width
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      text: card.problem()
+      color: card.warning ? Commons.Color.urgent : card.dimColor
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+      topPadding: Style.space(2)
+      visible: card.problem() !== ""
+    }
+  }
+}
