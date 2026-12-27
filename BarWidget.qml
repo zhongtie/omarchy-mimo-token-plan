@@ -5,13 +5,15 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Xiaomi MiMo Token Plan quota in the bar: remaining credits for the current
-// billing period as a number, and a card with the quota, the period, and
-// auto-renew.
+// Xiaomi MiMo Token Plan usage in the bar: remaining credits for the current
+// billing period as a number, and a card with the quota and the last seven
+// days of token usage.
 //
 // fetch.sh asks the documented Token Plan API (GET /v1/platform/token_plan)
-// with a plan API key (tp-…) the user saves to ~/.config/omarchy/mimo/token.
-// Nothing here talks to the network itself.
+// with a plan API key (tp-…) the user saves to ~/.config/omarchy/mimo/token,
+// and the console's own usage API with the browser cookies the user saves to
+// ~/.config/omarchy/mimo/cookie. Either is optional. Nothing here talks to
+// the network itself.
 BarWidget {
   id: root
   moduleName: "zjm.mimo-token-plan"
@@ -21,6 +23,8 @@ BarWidget {
   property bool configured: true
   property bool hasData: false
   property string errorCode: ""
+  property bool quotaKnown: false
+  property string quotaError: ""
   property string planCode: ""
   property double periodStartMs: 0
   property double periodEndMs: 0
@@ -29,20 +33,29 @@ BarWidget {
   property real remainingCredits: 0
   property bool autoRenewKnown: false
   property bool autoRenew: false
+  property bool dailyKnown: false
+  property string dailyError: ""
+  property real tokens7: 0
+  property real requests7: 0
+  property var daily: ({})
   property double fetchedAt: 0
 
   readonly property string home: Quickshell.env("HOME") || ""
   readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || (home + "/.config")
   readonly property string tokenPath: configHome + "/omarchy/mimo/token"
+  readonly property string cookiePath: configHome + "/omarchy/mimo/cookie"
   readonly property string scriptPath: configHome + "/omarchy/plugins/" + moduleName + "/fetch.sh"
 
   readonly property bool warning: errorCode === "expired" || errorCode === "blocked"
     || errorCode === "bad-token" || errorCode === "bad-base-url" || errorCode === "rate-limited"
+    || errorCode === "auth" || errorCode === "bad-cookie"
   readonly property bool unconfigured: !configured || errorCode === "no-token"
 
   readonly property string barText: {
     if (root.unconfigured || !root.hasData) return "\u{F029A}"
-    return "\u{F029A} " + root.compact(root.remainingCredits)
+    if (root.quotaKnown) return "\u{F029A} " + root.compact(root.remainingCredits)
+    if (root.dailyKnown) return "\u{F029A} " + root.compact(root.tokens7)
+    return "\u{F029A}"
   }
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -95,7 +108,13 @@ BarWidget {
     if (root.unconfigured) return strings.t("tooltip.setup")
     if (root.warning) return strings.t("tooltip.problem").arg(root.errorCode)
     if (!root.hasData) return strings.t("title")
-    return strings.t("tooltip").arg(root.compact(root.remainingCredits)).arg(root.compact(root.totalCredits)).arg(root.usedPercent())
+    if (root.quotaKnown) return strings.t("tooltip").arg(root.compact(root.remainingCredits)).arg(root.compact(root.totalCredits)).arg(root.usedPercent())
+    if (root.dailyKnown) return strings.t("tooltip7").arg(root.compact(root.tokens7))
+    return strings.t("title")
+  }
+
+  function code(value) {
+    return (typeof value === "string" && /^[a-z-]{1,24}$/.test(value)) ? value : ""
   }
 
   function applyPayload(raw) {
@@ -107,15 +126,17 @@ BarWidget {
     if (!data || typeof data !== "object") { root.errorCode = "failed"; return }
 
     if (data.ok !== true) {
-      var code = (typeof data.error === "string" && /^[a-z-]{1,24}$/.test(data.error)) ? data.error : "failed"
-      root.errorCode = code
-      if (code === "no-token") root.configured = false
+      var failure = root.code(data.error) || "failed"
+      root.errorCode = failure
+      if (failure === "no-token") root.configured = false
       return
     }
 
     root.configured = true
     root.errorCode = ""
-    root.planCode = (typeof data.planCode === "string" && /^[A-Za-z0-9._-]{1,32}$/.test(data.planCode)) ? data.planCode : ""
+    root.quotaKnown = data.quotaKnown === true
+    root.quotaError = root.code(data.quotaError)
+    root.planCode = (typeof data.planCode === "string" && /^[A-Za-z0-9._:-]{1,32}$/.test(data.planCode)) ? data.planCode : ""
     root.periodStartMs = root.utcMillis(data.periodStart)
     root.periodEndMs = root.utcMillis(data.periodEnd)
     root.totalCredits = root.number(data.totalCredits)
@@ -123,6 +144,25 @@ BarWidget {
     root.remainingCredits = root.number(data.remainingCredits)
     root.autoRenewKnown = data.autoRenewKnown === true
     root.autoRenew = data.autoRenew === true
+    root.dailyKnown = data.dailyKnown === true
+    root.dailyError = root.code(data.dailyError)
+    root.tokens7 = root.number(data.tokens7)
+    root.requests7 = root.number(data.requests7)
+
+    var rows = ({})
+    var incoming = data.daily
+    if (incoming && typeof incoming === "object") {
+      for (var key in incoming) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue
+        var row = incoming[key]
+        if (!row || typeof row !== "object") continue
+        rows[key] = {
+          tokens: root.number(row.tokens),
+          requests: root.number(row.requests)
+        }
+      }
+    }
+    root.daily = rows
     root.hasData = true
     root.fetchedAt = Date.now()
   }
@@ -185,11 +225,13 @@ BarWidget {
     owner: root
     open: root.popupOpen
     contentWidth: popup.fittedContentWidth(Style.space(300))
-    contentHeight: popup.fittedContentHeight(cardView.implicitHeight, Style.space(480))
+    contentHeight: popup.fittedContentHeight(cardView.implicitHeight, Style.space(560))
 
     PlanCard {
       id: cardView
       width: parent.width
+      quotaKnown: root.quotaKnown
+      quotaError: root.quotaError
       planCode: root.planCode
       periodStartMs: root.periodStartMs
       periodEndMs: root.periodEndMs
@@ -198,10 +240,16 @@ BarWidget {
       remainingCredits: root.remainingCredits
       autoRenewKnown: root.autoRenewKnown
       autoRenew: root.autoRenew
+      dailyKnown: root.dailyKnown
+      dailyError: root.dailyError
+      tokens7: root.tokens7
+      requests7: root.requests7
+      daily: root.daily
       loading: root.loading
       fetchedAt: root.fetchedAt
       errorCode: root.unconfigured ? "no-token" : root.errorCode
       tokenPath: root.tokenPath
+      cookiePath: root.cookiePath
     }
   }
 }
